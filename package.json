@@ -1,7 +1,7 @@
 {
   "name": "diet-coach",
   "version": "1.0.0",
-  "description": "Lia and Leo: a WhatsApp diet coach that talks through the WhatsApp hub",
+  "description": "Lia and Lidor: a WhatsApp diet coach that talks through the WhatsApp hub",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

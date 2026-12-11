@@ -1,5 +1,5 @@
 export type Lang = "he" | "en";
-export type CoachId = "lia" | "leo";
+export type CoachId = "lia" | "lidor";
 export type Gender = "female" | "male" | "other";
 export type InboxStatus = "pending" | "new" | "processing" | "done" | "failed";
 

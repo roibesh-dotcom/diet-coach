@@ -34,8 +34,8 @@ type ImageType = (typeof IMAGE_TYPES)[number];
 export function renderContext(input: CoachInput): string {
   const { user, today, recent, planNumbers, now } = input;
   const coachLine = user.coach
-    ? `Speaking coach: ${user.coach === "lia" ? "Lia (female)" : "Leo (male)"}.`
-    : "No coach chosen yet. Introduce yourself as the Lia and Leo team and ask which coach they want.";
+    ? `Speaking coach: ${user.coach === "lia" ? "Lia (female)" : "Lidor (male)"}.`
+    : "No coach chosen yet. Introduce yourself as the Lia and Lidor team and ask which coach they want.";
   const lines = [
     `<context>`,
     `Local time: ${now.label} (${user.timezone}).`,

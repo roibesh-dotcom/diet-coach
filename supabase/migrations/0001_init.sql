@@ -6,7 +6,7 @@ create table if not exists users (
   user_id            text primary key,
   created_at         timestamptz not null default now(),
   language           text not null default 'he' check (language in ('he','en')),
-  coach              text check (coach in ('lia','leo')),
+  coach              text check (coach in ('lia','lidor')),
   name               text,
   gender             text check (gender in ('female','male','other')),
   profile            jsonb not null default '{}'::jsonb,

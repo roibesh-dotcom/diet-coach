@@ -1,4 +1,4 @@
-export const metadata = { title: "Lia & Leo" };
+export const metadata = { title: "Lia & Lidor" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

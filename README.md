@@ -1,6 +1,6 @@
-# Lia & Leo: WhatsApp diet coach
+# Lia & Lidor: WhatsApp diet coach
 
-Two coach personas, Lia (female) and Leo (male), with one coaching brain on Claude. Hebrew and English.
+Two coach personas, Lia (female) and Lidor (male), with one coaching brain on Claude. Hebrew and English.
 The app talks to WhatsApp only through the WhatsApp hub (`WHATSAPP_HUB_GUIDE.md`).
 
 ```

@@ -1,6 +1,6 @@
 # diet-coach
 
-Lia and Leo, a Hebrew and English diet coach on WhatsApp.
+Lia and Lidor, a Hebrew and English diet coach on WhatsApp.
 
 This app talks to WhatsApp only through the WhatsApp hub. Follow `WHATSAPP_HUB_GUIDE.md`.
 

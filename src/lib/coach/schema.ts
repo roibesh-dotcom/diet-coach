@@ -11,7 +11,7 @@ export type ProfileField = (typeof PROFILE_FIELDS)[number];
 
 export interface CoachOutput {
   messages: string[];
-  coach: "lia" | "leo" | null;
+  coach: "lia" | "lidor" | null;
   address_as: "female" | "male" | null;
   profile_updates: { field: ProfileField; value: string }[];
   notes_add: string[];
@@ -42,7 +42,7 @@ export const COACH_OUTPUT_SCHEMA = {
   ],
   properties: {
     messages: { type: "array", items: { type: "string" }, description: "1 to 3 WhatsApp messages to send, in order." },
-    coach: nullable({ type: "string", enum: ["lia", "leo"] }),
+    coach: nullable({ type: "string", enum: ["lia", "lidor"] }),
     address_as: { ...nullable({ type: "string", enum: ["female", "male"] }), description: "Set when you learn how to address the person." },
     profile_updates: {
       type: "array",
@@ -98,7 +98,7 @@ export function parseCoachOutput(text: string): CoachOutput {
   if (!messages.length) throw new Error("coach returned no messages");
   return {
     messages,
-    coach: o.coach === "lia" || o.coach === "leo" ? o.coach : null,
+    coach: o.coach === "lia" || o.coach === "lidor" ? o.coach : null,
     address_as: o.address_as === "female" || o.address_as === "male" ? o.address_as : null,
     profile_updates: Array.isArray(o.profile_updates)
       ? o.profile_updates.filter((u) => u && (PROFILE_FIELDS as readonly string[]).includes(u.field) && typeof u.value === "string")
