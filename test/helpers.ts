@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import type { Deps, Hub } from "../src/lib/deps";
-import type { CoachInput } from "../src/lib/coach/engine";
+import type { CoachInput, CoachResult } from "../src/lib/coach/engine";
 import { emptyOutput } from "../src/lib/coach/engine";
+import { DEFAULT_ROUTER, type Route } from "../src/lib/coach/router";
 import type { CoachOutput } from "../src/lib/coach/schema";
 import { MemoryStore } from "../src/lib/store-memory";
 
@@ -43,15 +44,26 @@ export class FakeHub implements Hub {
   }
 }
 
-export function makeDeps(over: Partial<Deps> & { reply?: (input: CoachInput) => Partial<CoachOutput> } = {}) {
+type Reply = (input: CoachInput, route: Route) => Partial<CoachOutput> | { refused: true } | Error;
+
+export function makeDeps(over: Partial<Deps> & { reply?: Reply } = {}) {
   const store = new MemoryStore();
   const hub = new FakeHub();
   const calls: CoachInput[] = [];
+  const routes: Route[] = [];
   const deps: Deps = {
     store, hub,
-    coach: async (input) => {
+    router: DEFAULT_ROUTER,
+    coach: async (input, route): Promise<CoachResult> => {
       calls.push(input);
-      return { ...emptyOutput(["קיבלתי! 💪🏽"]), ...(over.reply?.(input) ?? {}) };
+      routes.push(route);
+      const r = over.reply?.(input, route) ?? {};
+      if (r instanceof Error) throw r;
+      const usage = { input_tokens: 10_000, output_tokens: 1_000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+      if ("refused" in r) {
+        return { output: emptyOutput(["refused"]), model: route.model, usage, stopReason: "refusal", refused: true };
+      }
+      return { output: { ...emptyOutput(["קיבלתי! 💪🏽"]), ...r }, model: route.model, usage, stopReason: "end_turn", refused: false };
     },
     transcribe: async () => "אכלתי שקשוקה עם לחם",
     webhookSecret: SECRET,
@@ -63,5 +75,5 @@ export function makeDeps(over: Partial<Deps> & { reply?: (input: CoachInput) => 
     log: (m: string, e?: unknown) => { if (process.env.DEBUG_TEST) console.log(m, e); },
     ...over,
   };
-  return { deps, store, hub, calls };
+  return { deps, store, hub, calls, routes };
 }

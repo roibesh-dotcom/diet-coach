@@ -1,5 +1,5 @@
-import { emptyDayLog, type Store } from "./store";
-import type { DayLog, Flag, InboxRow, InboxStatus, Lang, Turn, UserRow } from "./types";
+import { emptyDayLog, type NewModelCall, type Store } from "./store";
+import type { DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
 
 /** In-memory Store for tests and local experiments. */
 export class MemoryStore implements Store {
@@ -10,7 +10,11 @@ export class MemoryStore implements Store {
   flags: (Flag & { user_id: string })[] = [];
   nudges = new Set<string>();
   media = new Map<string, Buffer>();
+  modelCalls: ModelCall[] = [];
+  /** Clock for created_at on model calls; tests can move it. */
+  clock: () => Date = () => new Date();
   #nextId = 1;
+  #nextCallId = 1;
 
   async getUser(userId: string) {
     return this.users.get(userId) ?? null;
@@ -39,6 +43,7 @@ export class MemoryStore implements Store {
     this.turns.delete(userId);
     for (const k of [...this.logs.keys()]) if (k.startsWith(userId + "|")) this.logs.delete(k);
     this.flags = this.flags.filter((f) => f.user_id !== userId);
+    this.modelCalls = this.modelCalls.filter((c) => c.user_id !== userId);
   }
 
   async insertInbox(row: Omit<InboxRow, "id" | "status">) {
@@ -85,6 +90,22 @@ export class MemoryStore implements Store {
 
   async addFlag(userId: string, flag: Flag) {
     this.flags.push({ ...flag, user_id: userId });
+  }
+
+  async addModelCall(call: NewModelCall) {
+    const id = this.#nextCallId++;
+    this.modelCalls.push({ ...call, id, created_at: this.clock().toISOString() });
+    return id;
+  }
+  async markSuperseded(id: number) {
+    const c = this.modelCalls.find((x) => x.id === id);
+    if (c) c.superseded = true;
+  }
+  async recentModelCalls(userId: string, limit: number) {
+    return this.modelCalls.filter((c) => c.user_id === userId).slice(-limit).reverse().map((c) => ({ ...c }));
+  }
+  async modelCallsSince(sinceIso: string, userId?: string) {
+    return this.modelCalls.filter((c) => c.created_at >= sinceIso && (!userId || c.user_id === userId)).map((c) => ({ ...c }));
   }
 
   async claimNudge(userId: string, day: string, slot: string) {

@@ -1,4 +1,6 @@
-import type { DayLog, Flag, InboxRow, InboxStatus, Lang, Turn, UserRow } from "./types";
+import type { DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
+
+export type NewModelCall = Omit<ModelCall, "id" | "created_at">;
 
 /** Everything the app keeps, always by the hub's user_id. Supabase in production, memory in tests. */
 export interface Store {
@@ -28,6 +30,15 @@ export interface Store {
   recentDayLogs(userId: string, fromDay: string): Promise<DayLog[]>;
 
   addFlag(userId: string, flag: Flag): Promise<void>;
+
+  /** Logs one model call (cost, routing, correction signals). Returns its id. */
+  addModelCall(call: NewModelCall): Promise<number>;
+  /** Marks a call whose answer was thrown away because the turn was redone. */
+  markSuperseded(id: number): Promise<void>;
+  /** The person's latest calls, newest first. */
+  recentModelCalls(userId: string, limit: number): Promise<ModelCall[]>;
+  /** All calls since a time, oldest first; one person's when userId is given. */
+  modelCallsSince(sinceIso: string, userId?: string): Promise<ModelCall[]>;
 
   /** Records an unprompted message slot. False if it was already sent that day. */
   claimNudge(userId: string, day: string, slot: string): Promise<boolean>;
