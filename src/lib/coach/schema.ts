@@ -1,5 +1,30 @@
 /** The structured output the coach returns each turn (Claude structured outputs, json_schema). */
-import type { CorrectionKind } from "../types";
+import type { AgreementConsent, AgreementKind, AgreementMeal, AgreementTemplate, CorrectionKind } from "../types";
+
+export const AGREEMENT_ACTIONS = ["create", "update", "pause", "resume", "cancel"] as const;
+export const AGREEMENT_KINDS = ["at_time", "if_no_meal", "once", "if_silent"] as const;
+export const AGREEMENT_TEMPLATES = ["agreed_reminder", "meal_checkin", "weigh_in_reminder"] as const;
+export const AGREEMENT_MEALS = ["breakfast", "lunch", "dinner", "snack", "any"] as const;
+
+/** A change to the person's agreements (proactive messages), as the coach returns it. */
+export interface AgreementChange {
+  action: (typeof AGREEMENT_ACTIONS)[number];
+  /** The agreement's number from the context, for anything but create. */
+  id: number | null;
+  kind: AgreementKind | null;
+  consent: AgreementConsent | null;
+  time: string | null;
+  days: number[] | null;
+  date: string | null;
+  meal: AgreementMeal | null;
+  silent_hours: number | null;
+  label: string | null;
+  purpose: string | null;
+  fallback_text: string | null;
+  template: AgreementTemplate | null;
+  template_param: string | null;
+  pause_days: number | null;
+}
 
 export const CORRECTION_KINDS = ["food_id", "amount", "fact", "tone", "other"] as const;
 
@@ -37,6 +62,8 @@ export interface CoachOutput {
   sensitive: boolean;
   off_topic: boolean;
   correction: { kind: CorrectionKind; note: string } | null;
+  /** Proactive-message agreements to create or change this turn. */
+  agreements: AgreementChange[];
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: "null" }] });
@@ -47,7 +74,7 @@ export const COACH_OUTPUT_SCHEMA = {
   required: [
     "messages", "coach", "address_as", "profile_updates", "notes_add", "plan", "onboarding_complete",
     "meals", "water_glasses_add", "weight_kg", "flag", "reminders_enabled", "delete_my_data",
-    "needs_stronger_model", "sensitive", "off_topic", "correction",
+    "needs_stronger_model", "sensitive", "off_topic", "correction", "agreements",
   ],
   properties: {
     messages: { type: "array", items: { type: "string" }, description: "1 to 3 WhatsApp messages to send, in order." },
@@ -109,6 +136,35 @@ export const COACH_OUTPUT_SCHEMA = {
         note: { type: "string", description: "One line in English: what the coach got wrong." },
       },
     }),
+    agreements: {
+      type: "array",
+      description: "Changes to the person's proactive-message agreements this turn. Usually empty.",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "action", "id", "kind", "consent", "time", "days", "date", "meal", "silent_hours", "label", "purpose",
+          "fallback_text", "template", "template_param", "pause_days",
+        ],
+        properties: {
+          action: { type: "string", enum: [...AGREEMENT_ACTIONS] },
+          id: { ...nullable({ type: "integer" }), description: "The agreement's number from the context. Null for create." },
+          kind: nullable({ type: "string", enum: [...AGREEMENT_KINDS] }),
+          consent: nullable({ type: "string", enum: ["explicit", "announced"] }),
+          time: { ...nullable({ type: "string" }), description: "Local time HH:MM (24h)." },
+          days: { ...nullable({ type: "array", items: { type: "integer" } }), description: "Weekdays, 0 = Sunday. Empty for every day." },
+          date: { ...nullable({ type: "string" }), description: "Local date YYYY-MM-DD, for once." },
+          meal: nullable({ type: "string", enum: [...AGREEMENT_MEALS] }),
+          silent_hours: nullable({ type: "integer" }),
+          label: { ...nullable({ type: "string" }), description: "A few words in the person's language, e.g. 'חלון האכילה נפתח'." },
+          purpose: { ...nullable({ type: "string" }), description: "One line in English: what the check-in is for and what to ask." },
+          fallback_text: { ...nullable({ type: "string" }), description: "A complete short message in the coach's voice and the person's language." },
+          template: nullable({ type: "string", enum: [...AGREEMENT_TEMPLATES] }),
+          template_param: { ...nullable({ type: "string" }), description: "A few words filling the template's blank, no line breaks." },
+          pause_days: nullable({ type: "integer" }),
+        },
+      },
+    },
   },
 } as const;
 
@@ -139,5 +195,8 @@ export function parseCoachOutput(text: string): CoachOutput {
     correction: o.correction && (CORRECTION_KINDS as readonly string[]).includes(o.correction.kind)
       ? { kind: o.correction.kind, note: typeof o.correction.note === "string" ? o.correction.note.slice(0, 300) : "" }
       : null,
+    agreements: Array.isArray(o.agreements)
+      ? o.agreements.filter((a) => a && (AGREEMENT_ACTIONS as readonly string[]).includes(a.action)).slice(0, 5)
+      : [],
   };
 }

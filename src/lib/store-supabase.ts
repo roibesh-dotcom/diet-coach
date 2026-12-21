@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { emptyDayLog, type NewModelCall, type Store } from "./store";
-import type { DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
+import { emptyDayLog, type NewAgreement, type NewModelCall, type Store } from "./store";
+import type { Agreement, DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
 
 const BUCKET = "media";
 
@@ -129,6 +129,27 @@ export class SupabaseStore implements Store {
     if (res.error) throw new Error(`supabase: ${res.error.message}`);
     return res.count ?? 0;
   }
+  async countNudgesSince(userId: string, sinceIso: string) {
+    const res = await this.#db.from("nudges").select("slot", { count: "exact", head: true }).eq("user_id", userId).gt("sent_at", sinceIso);
+    if (res.error) throw new Error(`supabase: ${res.error.message}`);
+    return res.count ?? 0;
+  }
+
+  async listAgreements(userId: string) {
+    const rows = check(await this.#db.from("agreements").select("*").eq("user_id", userId)
+      .in("status", ["active", "paused"]).order("id")) as Agreement[];
+    return rows.map(numericAgreement);
+  }
+  async addAgreement(a: NewAgreement) {
+    return numericAgreement(check(await this.#db.from("agreements").insert(a).select("*").single()) as Agreement);
+  }
+  async updateAgreement(id: number, patch: Partial<Agreement>) {
+    check(await this.#db.from("agreements").update(patch).eq("id", id));
+  }
+  async agreementsCreatedSince(userId: string, sinceIso: string) {
+    const rows = check(await this.#db.from("agreements").select("*").eq("user_id", userId).gte("created_at", sinceIso)) as Agreement[];
+    return rows.map(numericAgreement);
+  }
 
   async putMedia(path: string, data: Buffer, mimeType: string) {
     const res = await this.#db.storage.from(BUCKET).upload(path, data, { contentType: mimeType, upsert: true });
@@ -152,4 +173,8 @@ function numericCall(c: ModelCall): ModelCall {
     ...c, id: Number(c.id), cost_usd: Number(c.cost_usd),
     corrects_call_id: c.corrects_call_id == null ? null : Number(c.corrects_call_id),
   };
+}
+
+function numericAgreement(a: Agreement): Agreement {
+  return { ...a, id: Number(a.id), days: (a.days ?? []).map(Number), silent_hours: a.silent_hours == null ? null : Number(a.silent_hours) };
 }

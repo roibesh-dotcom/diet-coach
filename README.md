@@ -12,7 +12,7 @@ Person ─ WhatsApp ─ Meta ─ Hub ──signed POST──► /whatsapp ──
                                                      │  reply + profile, meals, water, weight, flags
                                                      ▼
                               Supabase (users, day_logs, turns, flags)  ──► hub.sendText()
-Supabase pg_cron every 15 min ──► /api/cron/nudges ──► morning / evening / night / miss-you messages
+Supabase pg_cron every 5 min ──► /api/cron/nudges ──► check-ins the person agreed to (agreements)
 ```
 
 ## What's in v1
@@ -26,8 +26,13 @@ Supabase pg_cron every 15 min ──► /api/cron/nudges ──► morning / eve
 - **Photos** (food, menus, scales, photos of documents) go to Claude as images and are deleted after.
 - **Voice notes** are transcribed and the audio is never stored.
 - **Safety**: stop-and-refer rules, crisis numbers, and flags sent to the admin on WhatsApp.
-- **Reminders**: at most 3 a day, none 22:00-08:00, none on Shabbat for people who keep it, none if
-  the person wrote in the last 90 minutes, with the `meal_reminder` template when the 24-hour window is closed.
+- **Proactive check-ins (agreements)**: the coach only messages first through agreements the person
+  accepted in chat (eating-window times, "if no lunch by 13:30", weigh day, "check on me after two days"),
+  or a one-off check-in it announced and they didn't cancel ("I'll ask how the event went tomorrow").
+  Every change is checked in code (`src/lib/agreements.ts`). At send time a cheap model writes the message,
+  with the agreement's fixed text as the fallback. At most 10 a day, none 22:00-08:00 unless the person
+  asked for that time, none on Shabbat for people who keep it, and everything pauses after 3 unanswered
+  check-ins and a day of silence.
 - **Commands**: "delete my data" (real delete), stop reminders, `admin <code>`, `/reset` (testing),
   `עלויות` / `/cost` (admin: the last 7 days of model spend and corrections).
 
@@ -56,7 +61,7 @@ Telegram.
 ## Setup
 
 1. **Supabase**: create a new project (not the hub's). In the SQL editor run
-   `supabase/migrations/0001_init.sql`, then `0002_model_calls.sql`. Copy the project URL and the `service_role` key.
+   `supabase/migrations/0001_init.sql`, then `0002_model_calls.sql`, then `0003_agreements.sql`. Copy the project URL and the `service_role` key.
 2. **Vercel**: import this repo as a new project. Add the settings from `.env.example`.
    Under Settings > Deployment Protection, turn protection off for production, or the hub gets a login page.
 3. **Hub** (in the hub project):
@@ -65,13 +70,29 @@ Telegram.
    npm run hub -- channel add diet --phone-number-id <id>
    npm run hub -- template add diet meal_reminder --wa-name meal_reminder --lang en
    npm run hub -- template add diet meal_reminder --wa-name meal_reminder_he --lang he
+   npm run hub -- template add diet agreed_reminder --wa-name agreed_reminder --lang en
+   npm run hub -- template add diet agreed_reminder --wa-name agreed_reminder_he --lang he
+   npm run hub -- template add diet meal_checkin --wa-name meal_checkin --lang en
+   npm run hub -- template add diet meal_checkin --wa-name meal_checkin_he --lang he
+   npm run hub -- template add diet weigh_in_reminder --wa-name weigh_in_reminder --lang en
+   npm run hub -- template add diet weigh_in_reminder --wa-name weigh_in_reminder_he --lang he
    npm run hub -- invite diet
    ```
    Put the printed `HUB_API_KEY` and `HUB_WEBHOOK_SECRET` into Vercel and redeploy.
 4. **Templates** in Meta's WhatsApp Manager, category Utility:
    - `meal_reminder` (English): `Reminder: it's time to tell me about your {{1}}. Reply with what you ate.`
    - `meal_reminder_he` (Hebrew): `תזכורת: זה הזמן לעדכן אותי על {{1}}. שלחו לי מה אכלתם.`
-5. **Reminders**: after deploying, run `supabase/cron.sql` (with your URL and `CRON_SECRET`) in Supabase.
+   - `agreed_reminder` (English): `A reminder we agreed on: {{1}}. You can reply to me here.`
+   - `agreed_reminder_he` (Hebrew): `תזכורת שסיכמנו עליה: {{1}}. אפשר לענות לי כאן.`
+   - `meal_checkin` (English): `Hi, you haven't told me about your {{1}} yet. How's it going?`
+   - `meal_checkin_he` (Hebrew): `היי, עוד לא עדכנת אותי על {{1}}. איך הולך?`
+   - `weigh_in_reminder` (English, no blanks): `Today is the weigh-in day we set. Send me the number when you can.`
+   - `weigh_in_reminder_he` (Hebrew, no blanks): `היום יום השקילה שקבענו. שלחו לי את המספר כשתוכלו.`
+
+   Until the three new ones are approved and registered, check-ins fall back to `meal_reminder` when the
+   24-hour window is closed, so nothing breaks in the meantime.
+5. **Reminders**: after deploying, run `supabase/cron.sql` (with your URL and `CRON_SECRET`) in Supabase. It runs
+   every 5 minutes; if you scheduled the older 15-minute job, unschedule it first (see the end of the file).
 6. **Admin**: join with an invite code, then send `admin <ADMIN_CLAIM_CODE>` to the bot. Flags come to you.
 
 ## Develop
