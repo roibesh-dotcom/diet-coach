@@ -167,7 +167,11 @@ async function coachTurn(deps: Deps, user: UserRow, batch: InboxRow[]): Promise<
     store.recentTurns(user.user_id, HISTORY_TURNS),
     store.getDayLog(user.user_id, now.day),
     store.recentDayLogs(user.user_id, daysBefore(now.day, 7)),
-    store.listAgreements(user.user_id),
+    // Agreements are optional context: if the table is missing (migration not run yet), still answer.
+    store.listAgreements(user.user_id).catch((e) => {
+      deps.log("agreements unavailable", String(e));
+      return [];
+    }),
   ]);
 
   const input: CoachInput = {
