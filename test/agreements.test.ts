@@ -108,4 +108,13 @@ describe("agreements in a coach turn", () => {
     expect(calls[1].agreements).toHaveLength(1);
     expect((await store.getUser("sub_tester"))!.notes.at(-1)).toContain("was not saved");
   });
+
+  it("still answers when the agreements table is unavailable", async () => {
+    const { deps, store, hub } = makeDeps({ now: () => new Date(NOW) });
+    store.listAgreements = async () => { throw new Error("supabase: relation \"agreements\" does not exist"); };
+    const body = JSON.stringify(messageEvent({ text: "אכלתי סלט" }));
+    const { timestamp, signature } = sign(body);
+    await (await handleWebhook(deps, body, timestamp, signature)).background?.();
+    expect(hub.sent.map((s) => s.text)).toEqual(["קיבלתי! 💪🏽"]);
+  });
 });

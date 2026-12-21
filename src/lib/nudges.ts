@@ -76,7 +76,10 @@ export async function runNudges(deps: Deps): Promise<{ sent: number; skipped: nu
     if (isShabbat(t) && /yes|true|כן/i.test(user.profile.keeps_shabbat ?? "")) { skipped++; continue; }
     if (user.last_inbound_at && nowMs - Date.parse(user.last_inbound_at) < RECENTLY_ACTIVE_MS) { skipped++; continue; }
 
-    const agreements = await store.listAgreements(user.user_id);
+    const agreements = await store.listAgreements(user.user_id).catch((e) => {
+      deps.log("agreements unavailable", String(e));
+      return [];
+    });
     for (const a of agreements) {
       if (a.status === "paused" && a.paused_until && t.day >= a.paused_until) {
         await store.updateAgreement(a.id, { status: "active", paused_until: null });
