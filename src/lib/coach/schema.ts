@@ -1,4 +1,7 @@
 /** The structured output the coach returns each turn (Claude structured outputs, json_schema). */
+import type { CorrectionKind } from "../types";
+
+export const CORRECTION_KINDS = ["food_id", "amount", "fact", "tone", "other"] as const;
 
 export const PROFILE_FIELDS = [
   "name", "sex", "age", "height_cm", "weight_kg", "goal_weight_kg", "goal_type", "goal_details", "event_date",
@@ -29,6 +32,11 @@ export interface CoachOutput {
   flag: { severity: "info" | "concern" | "urgent"; reason: string } | null;
   reminders_enabled: boolean | null;
   delete_my_data: boolean;
+  /** Routing signals (model routing spec). */
+  needs_stronger_model: boolean;
+  sensitive: boolean;
+  off_topic: boolean;
+  correction: { kind: CorrectionKind; note: string } | null;
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: "null" }] });
@@ -39,6 +47,7 @@ export const COACH_OUTPUT_SCHEMA = {
   required: [
     "messages", "coach", "address_as", "profile_updates", "notes_add", "plan", "onboarding_complete",
     "meals", "water_glasses_add", "weight_kg", "flag", "reminders_enabled", "delete_my_data",
+    "needs_stronger_model", "sensitive", "off_topic", "correction",
   ],
   properties: {
     messages: { type: "array", items: { type: "string" }, description: "1 to 3 WhatsApp messages to send, in order." },
@@ -88,6 +97,18 @@ export const COACH_OUTPUT_SCHEMA = {
     }),
     reminders_enabled: nullable({ type: "boolean" }),
     delete_my_data: { type: "boolean" },
+    needs_stronger_model: { type: "boolean", description: "Only when the context says escalation is available: true to have a stronger model redo this turn." },
+    sensitive: { type: "boolean", description: "True when this turn needed emotional or medical care." },
+    off_topic: { type: "boolean", description: "True when the person's message is not about food, diet, weight or the feelings around them." },
+    correction: nullable({
+      type: "object",
+      additionalProperties: false,
+      required: ["kind", "note"],
+      properties: {
+        kind: { type: "string", enum: [...CORRECTION_KINDS] },
+        note: { type: "string", description: "One line in English: what the coach got wrong." },
+      },
+    }),
   },
 } as const;
 
@@ -112,5 +133,11 @@ export function parseCoachOutput(text: string): CoachOutput {
     flag: o.flag && typeof o.flag.reason === "string" ? o.flag : null,
     reminders_enabled: typeof o.reminders_enabled === "boolean" ? o.reminders_enabled : null,
     delete_my_data: o.delete_my_data === true,
+    needs_stronger_model: o.needs_stronger_model === true,
+    sensitive: o.sensitive === true,
+    off_topic: o.off_topic === true,
+    correction: o.correction && (CORRECTION_KINDS as readonly string[]).includes(o.correction.kind)
+      ? { kind: o.correction.kind, note: typeof o.correction.note === "string" ? o.correction.note.slice(0, 300) : "" }
+      : null,
   };
 }

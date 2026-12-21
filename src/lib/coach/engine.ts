@@ -3,10 +3,9 @@ import type { BetaContentBlockParam, BetaMessageParam } from "@anthropic-ai/sdk/
 import { COACH_SYSTEM } from "./prompt";
 import { COACH_OUTPUT_SCHEMA, parseCoachOutput, type CoachOutput } from "./schema";
 import type { PlanNumbers } from "../plan";
+import type { Route, Usage } from "./router";
 import type { LocalTime } from "../time";
 import type { DayLog, Turn, UserRow } from "../types";
-
-export const MODEL = "claude-opus-5-5";
 
 export interface CoachImage {
   data: Buffer;
@@ -23,9 +22,21 @@ export interface CoachInput {
   /** What the person sent since the last reply, already turned into text. */
   incomingText: string;
   images: CoachImage[];
+  /** True when a stronger model is available to redo this turn (the coach may set needs_stronger_model). */
+  canEscalate?: boolean;
 }
 
-export type Coach = (input: CoachInput) => Promise<CoachOutput>;
+export interface CoachResult {
+  output: CoachOutput;
+  /** The model that actually answered (a server-side fallback can change it). */
+  model: string;
+  usage: Usage | null;
+  stopReason: string | null;
+  /** The model declined the turn on policy grounds; output holds a safe canned reply. */
+  refused: boolean;
+}
+
+export type Coach = (input: CoachInput, route: Route) => Promise<CoachResult>;
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 type ImageType = (typeof IMAGE_TYPES)[number];
@@ -43,6 +54,7 @@ export function renderContext(input: CoachInput): string {
     `Address the person as: ${user.gender ?? "unknown yet"}. Default language: ${user.language === "he" ? "Hebrew" : "English"}.`,
     `Onboarding: ${user.onboarding_done ? "done" : "in progress"}.`,
     `Reminders: ${user.reminders_enabled ? "on" : "off"}.`,
+    `Escalation: ${input.canEscalate ? "available" : "not available"}.`,
     `Profile so far: ${JSON.stringify({ name: user.name, ...user.profile })}`,
     user.notes.length ? `Notes: ${user.notes.map((n) => `- ${n}`).join("\n")}` : `Notes: none`,
     planNumbers
@@ -98,30 +110,49 @@ const REFUSAL_FALLBACK: Record<"he" | "en", string> = {
   en: "I'm here for your food, water and our process 🙂 What have you eaten today?",
 };
 
-export function makeClaudeCoach(opts: { apiKey?: string; effort?: "low" | "medium" | "high" } = {}): Coach {
-  const client = new Anthropic(opts.apiKey ? { apiKey: opts.apiKey } : {});
-  const effort = opts.effort ?? "medium";
+/** Server-side refusal fallback exists for Opus and Sonnet, not for Haiku (the app retries Haiku on Sonnet). */
+function hasServerFallback(model: string) {
+  return model.startsWith("claude-opus") || model.startsWith("claude-sonnet");
+}
 
-  return async (input) => {
+export function makeClaudeCoach(opts: { apiKey?: string } = {}): Coach {
+  const client = new Anthropic(opts.apiKey ? { apiKey: opts.apiKey } : {});
+
+  return async (input, route) => {
+    const fallback = hasServerFallback(route.model);
     const response = await client.beta.messages.create({
-      model: MODEL,
+      model: route.model,
       max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default", // if the model declines on policy grounds, the API retries on a fallback model
+      ...(fallback
+        ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const } // a declined turn is retried on a fallback model
+        : {}),
       thinking: { type: "adaptive" },
-      output_config: { effort, format: { type: "json_schema", schema: COACH_OUTPUT_SCHEMA as unknown as Record<string, unknown> } },
+      output_config: { effort: route.effort, format: { type: "json_schema", schema: COACH_OUTPUT_SCHEMA as unknown as Record<string, unknown> } },
       system: [{ type: "text", text: COACH_SYSTEM, cache_control: { type: "ephemeral" } }],
       messages: buildMessages(input),
     });
 
+    const u = response.usage;
+    const meta = {
+      model: response.model || route.model,
+      usage: {
+        input_tokens: u.input_tokens ?? 0,
+        output_tokens: u.output_tokens ?? 0,
+        cache_read_input_tokens: u.cache_read_input_tokens ?? 0,
+        cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0,
+      },
+      stopReason: response.stop_reason ?? null,
+    };
+
     if (response.stop_reason === "refusal") {
-      return emptyOutput([REFUSAL_FALLBACK[input.user.language]], {
+      const output = emptyOutput([REFUSAL_FALLBACK[input.user.language]], {
         severity: "info", reason: `Model declined a turn (${response.stop_details?.category ?? "no category"})`,
       });
+      return { ...meta, output, refused: true };
     }
     if (response.stop_reason === "max_tokens") throw new Error("coach hit max_tokens");
     const text = response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
-    return parseCoachOutput(text);
+    return { ...meta, output: parseCoachOutput(text), refused: false };
   };
 }
 
@@ -129,5 +160,6 @@ export function emptyOutput(messages: string[], flag: CoachOutput["flag"] = null
   return {
     messages, coach: null, address_as: null, profile_updates: [], notes_add: [], plan: null, onboarding_complete: false,
     meals: [], water_glasses_add: 0, weight_kg: null, flag, reminders_enabled: null, delete_my_data: false,
+    needs_stronger_model: false, sensitive: false, off_topic: false, correction: null,
   };
 }

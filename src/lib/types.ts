@@ -60,3 +60,34 @@ export interface Flag {
   reason: string;
   excerpt: string | null;
 }
+
+export type CorrectionKind = "food_id" | "amount" | "fact" | "tone" | "other";
+
+/** One model call: what it cost and what it was for (spec phase 0). No message text is kept here. */
+export interface ModelCall {
+  id: number;
+  user_id: string;
+  created_at: string;
+  tier: "haiku" | "sonnet" | "opus";
+  model: string;
+  effort: "low" | "medium" | "high";
+  reason: string;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_input_tokens: number;
+  cache_creation_input_tokens: number;
+  cost_usd: number;
+  stop_reason: string | null;
+  /** True when this call's answer was thrown away and the turn redone (escalation or refusal retry). */
+  superseded: boolean;
+  /** The model asked for a stronger model on this turn. */
+  needs_stronger_model: boolean;
+  /** The turn needed emotional or medical care; the next hour stays on Opus. */
+  sensitive: boolean;
+  off_topic: boolean;
+  /** The person corrected the previous answer in this turn. */
+  correction_kind: CorrectionKind | null;
+  correction_note: string | null;
+  /** The call whose answer was corrected. */
+  corrects_call_id: number | null;
+}

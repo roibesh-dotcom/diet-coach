@@ -8,7 +8,7 @@ Person ─ WhatsApp ─ Meta ─ Hub ──signed POST──► /whatsapp ──
                                                      │  after(): download photo / transcribe voice
                                                      │  wait 4 s for more messages, then one coach turn
                                                      ▼
-                                    Claude (claude-opus-5-5, structured JSON output)
+                     router ──► Claude Haiku / Sonnet / Opus 5.5 (structured JSON output)
                                                      │  reply + profile, meals, water, weight, flags
                                                      ▼
                               Supabase (users, day_logs, turns, flags)  ──► hub.sendText()
@@ -28,7 +28,26 @@ Supabase pg_cron every 15 min ──► /api/cron/nudges ──► morning / eve
 - **Safety**: stop-and-refer rules, crisis numbers, and flags sent to the admin on WhatsApp.
 - **Reminders**: at most 3 a day, none 22:00-08:00, none on Shabbat for people who keep it, none if
   the person wrote in the last 90 minutes, with the `meal_reminder` template when the 24-hour window is closed.
-- **Commands**: "delete my data" (real delete), stop reminders, `admin <code>`, `/reset` (testing).
+- **Commands**: "delete my data" (real delete), stop reminders, `admin <code>`, `/reset` (testing),
+  `עלויות` / `/cost` (admin: the last 7 days of model spend and corrections).
+
+## Model routing
+
+Each turn goes to the cheapest model that fits (`src/lib/coach/router.ts`, spec "אפיון: ניתוב הודעות
+למודל המתאים"):
+
+| Turn | Model | Effort |
+| --- | --- | --- |
+| Onboarding not done, emotional slip or distress, medical text or document, the hour after a sensitive turn | Opus | medium (medical photo: high) |
+| Food photo | Sonnet | medium |
+| Routine message (meal report, food question) | Sonnet | low |
+| Short simple message (thanks, okay, water, a weight number); off-topic floods; past the daily cap | Haiku | low |
+
+A cheaper model can set `needs_stronger_model`, and the turn is redone on Opus. A failed cheaper turn is
+redone on Opus; a Haiku refusal is retried on Sonnet. Every call is logged in `model_calls` with its cost
+and the coach's signals (`sensitive`, `off_topic`, and `correction` when the person says the previous
+answer was wrong, linked to that answer). The `model_daily` view sums cost and corrections per day, model
+and reason. `COACH_ROUTER=off` sends everything back to Opus.
 
 Not yet: PDF files (the hub only passes text, photos and voice; documents arrive as "unsupported",
 so the coach asks for a photo or screenshot), plan PDF, holiday calendar, weekly weigh-in reminder,
@@ -37,7 +56,7 @@ Telegram.
 ## Setup
 
 1. **Supabase**: create a new project (not the hub's). In the SQL editor run
-   `supabase/migrations/0001_init.sql`. Copy the project URL and the `service_role` key.
+   `supabase/migrations/0001_init.sql`, then `0002_model_calls.sql`. Copy the project URL and the `service_role` key.
 2. **Vercel**: import this repo as a new project. Add the settings from `.env.example`.
    Under Settings > Deployment Protection, turn protection off for production, or the hub gets a login page.
 3. **Hub** (in the hub project):

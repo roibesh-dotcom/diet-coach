@@ -1,4 +1,5 @@
 import type { Coach } from "./coach/engine";
+import type { RouterConfig } from "./coach/router";
 import type { Store } from "./store";
 import type { Transcriber } from "./transcribe";
 import type { Template } from "./hub-client";
@@ -18,6 +19,8 @@ export interface Deps {
   store: Store;
   hub: Hub;
   coach: Coach;
+  /** Which model answers which turn (model routing spec). */
+  router: RouterConfig;
   transcribe: Transcriber;
   webhookSecret: string;
   adminClaimCode?: string;

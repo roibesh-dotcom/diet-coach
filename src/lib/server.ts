@@ -1,6 +1,7 @@
 import { HubClient } from "./hub-client";
 import type { Deps } from "./deps";
 import { makeClaudeCoach } from "./coach/engine";
+import { DEFAULT_MODELS, type RouterConfig } from "./coach/router";
 import { SupabaseStore } from "./store-supabase";
 import { makeTranscriber } from "./transcribe";
 
@@ -16,10 +17,21 @@ function required(name: string): string {
 export function serverDeps(): Deps {
   if (cached) return cached;
   const effort = process.env.COACH_EFFORT;
+  const router: RouterConfig = {
+    enabled: process.env.COACH_ROUTER !== "off",
+    models: {
+      haiku: process.env.COACH_MODEL_HAIKU || DEFAULT_MODELS.haiku,
+      sonnet: process.env.COACH_MODEL_SONNET || DEFAULT_MODELS.sonnet,
+      opus: process.env.COACH_MODEL_OPUS || DEFAULT_MODELS.opus,
+    },
+    opusEffort: effort === "low" || effort === "high" ? effort : "medium",
+    dailyCapUsd: Number(process.env.COACH_DAILY_CAP_USD ?? 3),
+  };
   cached = {
     store: new SupabaseStore(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY")),
     hub: new HubClient(process.env.HUB_URL || "https://whatsapp-hub-sigma.vercel.app", required("HUB_API_KEY")),
-    coach: makeClaudeCoach({ effort: effort === "low" || effort === "high" ? effort : "medium" }),
+    coach: makeClaudeCoach(),
+    router,
     transcribe: makeTranscriber(),
     webhookSecret: required("HUB_WEBHOOK_SECRET"),
     adminClaimCode: process.env.ADMIN_CLAIM_CODE || undefined,

@@ -1,13 +1,16 @@
 import type { Deps } from "./deps";
 import type { HubMessage } from "./hub-client";
-import { emptyOutput, type CoachImage } from "./coach/engine";
+import { emptyOutput, type CoachImage, type CoachInput, type CoachResult } from "./coach/engine";
+import { costUsd, escalate, route, type Route } from "./coach/router";
 import type { CoachOutput } from "./coach/schema";
+import { costReport } from "./cost-report";
 import { planFromProfile } from "./plan";
 import { daysBefore, localTime } from "./time";
-import type { InboxRow, Lang, UserRow } from "./types";
+import type { InboxRow, Lang, ModelCall, UserRow } from "./types";
 
 const HISTORY_TURNS = 40;
 const MAX_WAIT_FOR_BUSY_MS = 90_000;
+const REPORT_DAYS = 7;
 
 const T = {
   sorry: {
@@ -114,6 +117,11 @@ async function handleCommand(deps: Deps, user: UserRow, batch: InboxRow[]): Prom
     await deps.hub.sendText(user.user_id, T.adminOk[lang]);
     return true;
   }
+  if (user.is_admin && /^(\/?cost|עלויות)$/i.test(text)) {
+    const since = new Date(deps.now().getTime() - REPORT_DAYS * 86_400_000).toISOString();
+    await deps.hub.sendText(user.user_id, costReport(await deps.store.modelCallsSince(since), REPORT_DAYS));
+    return true;
+  }
   if (text === "/reset" && deps.allowReset) {
     const wasAdmin = user.is_admin;
     await deps.store.deleteUser(user.user_id);
@@ -160,12 +168,14 @@ async function coachTurn(deps: Deps, user: UserRow, batch: InboxRow[]): Promise<
     store.recentDayLogs(user.user_id, daysBefore(now.day, 7)),
   ]);
 
+  const input: CoachInput = {
+    user, history, today, recent: recent.filter((d) => d.day !== now.day),
+    planNumbers: planFromProfile(user.profile, user.gender), now, incomingText, images,
+  };
+
   let out: CoachOutput;
   try {
-    out = await deps.coach({
-      user, history, today, recent: recent.filter((d) => d.day !== now.day),
-      planNumbers: planFromProfile(user.profile, user.gender), now, incomingText, images,
-    });
+    out = await routedTurn(deps, user, batch, input);
   } catch (err) {
     deps.log("coach failed", { err: String(err) });
     out = emptyOutput([T.sorry[lang]]);
@@ -182,6 +192,72 @@ async function coachTurn(deps: Deps, user: UserRow, batch: InboxRow[]): Promise<
   // Send in order. Each part is under WhatsApp's 4096-character limit.
   for (const [i, text] of out.messages.flatMap((m) => splitLong(m)).entries()) {
     await deps.hub.sendText(user.user_id, text, { idempotencyKey: `reply:${batch[batch.length - 1].message_id}:${i}` });
+  }
+}
+
+/**
+ * Picks the model for this turn, runs it, and logs the call. A cheaper model's turn is redone on Opus when
+ * it asks for it or fails; a Haiku refusal is retried on Sonnet (Haiku has no server-side fallback).
+ */
+async function routedTurn(deps: Deps, user: UserRow, batch: InboxRow[], input: CoachInput): Promise<CoachOutput> {
+  const { store } = deps;
+  const nowDate = deps.now();
+  const since = new Date(nowDate.getTime() - 86_400_000).toISOString();
+  const [recentCalls, lastDay] = await Promise.all([
+    store.recentModelCalls(user.user_id, 5).catch(() => [] as ModelCall[]),
+    store.modelCallsSince(since, user.user_id).catch(() => [] as ModelCall[]),
+  ]);
+  const previous = recentCalls.find((c) => !c.superseded) ?? null;
+
+  let r = route(deps.router, {
+    user, batch, text: input.incomingText, recentCalls, now: nowDate,
+    spentTodayUsd: lastDay.reduce((s, c) => s + c.cost_usd, 0),
+  });
+
+  const run = async (rt: Route) => {
+    const res = await deps.coach({ ...input, canEscalate: rt.tier !== "opus" }, rt);
+    const id = await logCall(deps, user.user_id, rt, res, previous);
+    return { res, id };
+  };
+
+  let attempt: { res: CoachResult; id: number | null };
+  try {
+    attempt = await run(r);
+  } catch (err) {
+    if (r.tier === "opus") throw err;
+    deps.log("coach failed, redoing on opus", { tier: r.tier, err: String(err) });
+    r = escalate(deps.router, r);
+    return (await run(r)).res.output;
+  }
+
+  let next: Route | null = null;
+  if (attempt.res.refused && r.tier === "haiku") {
+    next = { tier: "sonnet", model: deps.router.models.sonnet, effort: r.effort, reason: "refusal_retry" };
+  } else if (!attempt.res.refused && attempt.res.output.needs_stronger_model && r.tier !== "opus") {
+    next = escalate(deps.router, r);
+  }
+  if (next) {
+    if (attempt.id != null) await store.markSuperseded(attempt.id).catch((e) => deps.log("mark superseded failed", String(e)));
+    attempt = await run(next);
+  }
+  return attempt.res.output;
+}
+
+/** Logging never blocks the reply: a failed insert is only logged. */
+async function logCall(deps: Deps, userId: string, r: Route, res: CoachResult, previous: ModelCall | null): Promise<number | null> {
+  const o = res.output;
+  const u = res.usage ?? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  try {
+    return await deps.store.addModelCall({
+      user_id: userId, tier: r.tier, model: res.model, effort: r.effort, reason: r.reason,
+      ...u, cost_usd: res.usage ? costUsd(res.model, u) : 0, stop_reason: res.stopReason, superseded: false,
+      needs_stronger_model: o.needs_stronger_model, sensitive: o.sensitive, off_topic: o.off_topic,
+      correction_kind: o.correction?.kind ?? null, correction_note: o.correction?.note ?? null,
+      corrects_call_id: o.correction ? previous?.id ?? null : null,
+    });
+  } catch (err) {
+    deps.log("model call log failed", String(err));
+    return null;
   }
 }
 

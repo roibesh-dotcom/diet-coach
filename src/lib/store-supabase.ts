@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { emptyDayLog, type Store } from "./store";
-import type { DayLog, Flag, InboxRow, InboxStatus, Lang, Turn, UserRow } from "./types";
+import { emptyDayLog, type NewModelCall, type Store } from "./store";
+import type { DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
 
 const BUCKET = "media";
 
@@ -96,6 +96,25 @@ export class SupabaseStore implements Store {
     check(await this.#db.from("flags").insert({ ...flag, user_id: userId }));
   }
 
+  async addModelCall(call: NewModelCall) {
+    const row = check(await this.#db.from("model_calls").insert(call).select("id").single()) as { id: number };
+    return Number(row.id);
+  }
+  async markSuperseded(id: number) {
+    check(await this.#db.from("model_calls").update({ superseded: true }).eq("id", id));
+  }
+  async recentModelCalls(userId: string, limit: number) {
+    const rows = check(await this.#db.from("model_calls").select("*").eq("user_id", userId)
+      .order("id", { ascending: false }).limit(limit)) as ModelCall[];
+    return rows.map(numericCall);
+  }
+  async modelCallsSince(sinceIso: string, userId?: string) {
+    let q = this.#db.from("model_calls").select("*").gte("created_at", sinceIso);
+    if (userId) q = q.eq("user_id", userId);
+    const rows = check(await q.order("id").limit(50_000)) as ModelCall[];
+    return rows.map(numericCall);
+  }
+
   async claimNudge(userId: string, day: string, slot: string) {
     const res = await this.#db.from("nudges").insert({ user_id: userId, day, slot });
     if (res.error?.code === "23505") return false;
@@ -125,4 +144,12 @@ export class SupabaseStore implements Store {
     const res = await this.#db.storage.from(BUCKET).remove(paths);
     if (res.error) throw new Error(`supabase storage: ${res.error.message}`);
   }
+}
+
+/** Postgres bigint and numeric come back as strings. */
+function numericCall(c: ModelCall): ModelCall {
+  return {
+    ...c, id: Number(c.id), cost_usd: Number(c.cost_usd),
+    corrects_call_id: c.corrects_call_id == null ? null : Number(c.corrects_call_id),
+  };
 }
