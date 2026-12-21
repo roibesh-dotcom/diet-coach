@@ -1,5 +1,5 @@
-import { emptyDayLog, type NewModelCall, type Store } from "./store";
-import type { DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
+import { emptyDayLog, type NewAgreement, type NewModelCall, type Store } from "./store";
+import type { Agreement, DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
 
 /** In-memory Store for tests and local experiments. */
 export class MemoryStore implements Store {
@@ -8,13 +8,15 @@ export class MemoryStore implements Store {
   turns = new Map<string, Turn[]>();
   logs = new Map<string, DayLog>();
   flags: (Flag & { user_id: string })[] = [];
-  nudges = new Set<string>();
+  nudges = new Map<string, string>(); // key -> sent_at
+  agreements: Agreement[] = [];
   media = new Map<string, Buffer>();
   modelCalls: ModelCall[] = [];
   /** Clock for created_at on model calls; tests can move it. */
   clock: () => Date = () => new Date();
   #nextId = 1;
   #nextCallId = 1;
+  #nextAgreementId = 1;
 
   async getUser(userId: string) {
     return this.users.get(userId) ?? null;
@@ -44,6 +46,8 @@ export class MemoryStore implements Store {
     for (const k of [...this.logs.keys()]) if (k.startsWith(userId + "|")) this.logs.delete(k);
     this.flags = this.flags.filter((f) => f.user_id !== userId);
     this.modelCalls = this.modelCalls.filter((c) => c.user_id !== userId);
+    this.agreements = this.agreements.filter((a) => a.user_id !== userId);
+    for (const k of [...this.nudges.keys()]) if (k.startsWith(userId + "|")) this.nudges.delete(k);
   }
 
   async insertInbox(row: Omit<InboxRow, "id" | "status">) {
@@ -111,14 +115,34 @@ export class MemoryStore implements Store {
   async claimNudge(userId: string, day: string, slot: string) {
     const k = `${userId}|${day}|${slot}`;
     if (this.nudges.has(k)) return false;
-    this.nudges.add(k);
+    this.nudges.set(k, this.clock().toISOString());
     return true;
   }
   async releaseNudge(userId: string, day: string, slot: string) {
     this.nudges.delete(`${userId}|${day}|${slot}`);
   }
   async countNudges(userId: string, day: string) {
-    return [...this.nudges].filter((k) => k.startsWith(`${userId}|${day}|`)).length;
+    return [...this.nudges.keys()].filter((k) => k.startsWith(`${userId}|${day}|`)).length;
+  }
+  async countNudgesSince(userId: string, sinceIso: string) {
+    return [...this.nudges].filter(([k, at]) => k.startsWith(`${userId}|`) && at > sinceIso).length;
+  }
+
+  async listAgreements(userId: string) {
+    return this.agreements.filter((a) => a.user_id === userId && (a.status === "active" || a.status === "paused"))
+      .sort((a, b) => a.id - b.id).map((a) => structuredClone(a));
+  }
+  async addAgreement(a: NewAgreement) {
+    const row: Agreement = { ...a, id: this.#nextAgreementId++, created_at: this.clock().toISOString(), status: "active", paused_until: null, last_sent_at: null };
+    this.agreements.push(row);
+    return structuredClone(row);
+  }
+  async updateAgreement(id: number, patch: Partial<Agreement>) {
+    const a = this.agreements.find((x) => x.id === id);
+    if (a) Object.assign(a, patch);
+  }
+  async agreementsCreatedSince(userId: string, sinceIso: string) {
+    return this.agreements.filter((a) => a.user_id === userId && a.created_at >= sinceIso).map((a) => structuredClone(a));
   }
 
   async putMedia(path: string, data: Buffer) {

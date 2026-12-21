@@ -1,6 +1,7 @@
 import { HubClient } from "./hub-client";
 import type { Deps } from "./deps";
 import { makeClaudeCoach } from "./coach/engine";
+import { makeClaudeWriter } from "./coach/writer";
 import { DEFAULT_MODELS, type RouterConfig } from "./coach/router";
 import { SupabaseStore } from "./store-supabase";
 import { makeTranscriber } from "./transcribe";
@@ -31,6 +32,7 @@ export function serverDeps(): Deps {
     store: new SupabaseStore(required("SUPABASE_URL"), required("SUPABASE_SERVICE_ROLE_KEY")),
     hub: new HubClient(process.env.HUB_URL || "https://whatsapp-hub-sigma.vercel.app", required("HUB_API_KEY")),
     coach: makeClaudeCoach(),
+    writer: process.env.PROACTIVE_WRITER === "off" ? undefined : makeClaudeWriter(process.env.PROACTIVE_MODEL || router.models.haiku),
     router,
     transcribe: makeTranscriber(),
     webhookSecret: required("HUB_WEBHOOK_SECRET"),

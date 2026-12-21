@@ -1,4 +1,5 @@
 import type { Coach } from "./coach/engine";
+import type { Writer } from "./coach/writer";
 import type { RouterConfig } from "./coach/router";
 import type { Store } from "./store";
 import type { Transcriber } from "./transcribe";
@@ -19,6 +20,8 @@ export interface Deps {
   store: Store;
   hub: Hub;
   coach: Coach;
+  /** Writes proactive messages at send time with a cheap model. Without it, the fixed text is sent. */
+  writer?: Writer;
   /** Which model answers which turn (model routing spec). */
   router: RouterConfig;
   transcribe: Transcriber;

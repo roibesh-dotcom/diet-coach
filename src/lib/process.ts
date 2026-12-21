@@ -3,6 +3,7 @@ import type { HubMessage } from "./hub-client";
 import { emptyOutput, type CoachImage, type CoachInput, type CoachResult } from "./coach/engine";
 import { costUsd, escalate, route, type Route } from "./coach/router";
 import type { CoachOutput } from "./coach/schema";
+import { applyAgreementChanges } from "./agreements";
 import { costReport } from "./cost-report";
 import { planFromProfile } from "./plan";
 import { daysBefore, localTime } from "./time";
@@ -162,15 +163,16 @@ async function coachTurn(deps: Deps, user: UserRow, batch: InboxRow[]): Promise<
   }
   const incomingText = parts.join("\n");
 
-  const [history, today, recent] = await Promise.all([
+  const [history, today, recent, agreements] = await Promise.all([
     store.recentTurns(user.user_id, HISTORY_TURNS),
     store.getDayLog(user.user_id, now.day),
     store.recentDayLogs(user.user_id, daysBefore(now.day, 7)),
+    store.listAgreements(user.user_id),
   ]);
 
   const input: CoachInput = {
     user, history, today, recent: recent.filter((d) => d.day !== now.day),
-    planNumbers: planFromProfile(user.profile, user.gender), now, incomingText, images,
+    planNumbers: planFromProfile(user.profile, user.gender), now, incomingText, images, agreements,
   };
 
   let out: CoachOutput;
@@ -188,6 +190,19 @@ async function coachTurn(deps: Deps, user: UserRow, batch: InboxRow[]): Promise<
   }
 
   await applyOutput(deps, user, out, now.day, incomingText);
+  if (out.agreements.length) {
+    // Checked in code: a refused change is logged, and the reply still goes out.
+    const refreshed = (await store.getUser(user.user_id)) ?? user;
+    const refused = await applyAgreementChanges(deps, refreshed, out.agreements, now).catch((e) => {
+      deps.log("agreements failed", String(e));
+      return ["the change could not be saved"];
+    });
+    // The coach may already have confirmed it; tell it next turn so it can correct itself honestly.
+    if (refused.length) {
+      const notes = [...refreshed.notes, ...refused.map((r) => `${now.day}: an agreement change was not saved (${r}).`)].slice(-40);
+      await store.updateUser(user.user_id, { notes });
+    }
+  }
 
   // Send in order. Each part is under WhatsApp's 4096-character limit.
   for (const [i, text] of out.messages.flatMap((m) => splitLong(m)).entries()) {

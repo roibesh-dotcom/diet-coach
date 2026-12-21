@@ -1,6 +1,7 @@
-import type { DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
+import type { Agreement, DayLog, Flag, InboxRow, InboxStatus, Lang, ModelCall, Turn, UserRow } from "./types";
 
 export type NewModelCall = Omit<ModelCall, "id" | "created_at">;
+export type NewAgreement = Omit<Agreement, "id" | "created_at" | "status" | "paused_until" | "last_sent_at">;
 
 /** Everything the app keeps, always by the hub's user_id. Supabase in production, memory in tests. */
 export interface Store {
@@ -44,6 +45,15 @@ export interface Store {
   claimNudge(userId: string, day: string, slot: string): Promise<boolean>;
   releaseNudge(userId: string, day: string, slot: string): Promise<void>;
   countNudges(userId: string, day: string): Promise<number>;
+  /** Unprompted messages sent to the person after a time (to spot ones that went unanswered). */
+  countNudgesSince(userId: string, sinceIso: string): Promise<number>;
+
+  /** The person's agreements that are active or paused, oldest first. */
+  listAgreements(userId: string): Promise<Agreement[]>;
+  addAgreement(a: NewAgreement): Promise<Agreement>;
+  updateAgreement(id: number, patch: Partial<Pick<Agreement, "status" | "paused_until" | "last_sent_at" | "time" | "days" | "date" | "meal" | "silent_hours" | "label" | "purpose" | "fallback_text" | "template" | "template_param">>): Promise<void>;
+  /** Agreements of one person created since a time, any status (for the announced-per-day limit). */
+  agreementsCreatedSince(userId: string, sinceIso: string): Promise<Agreement[]>;
 
   putMedia(path: string, data: Buffer, mimeType: string): Promise<void>;
   getMedia(path: string): Promise<Buffer>;

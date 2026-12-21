@@ -5,7 +5,8 @@ import { COACH_OUTPUT_SCHEMA, parseCoachOutput, type CoachOutput } from "./schem
 import type { PlanNumbers } from "../plan";
 import type { Route, Usage } from "./router";
 import type { LocalTime } from "../time";
-import type { DayLog, Turn, UserRow } from "../types";
+import { describeAgreements } from "../agreements";
+import type { Agreement, DayLog, Turn, UserRow } from "../types";
 
 export interface CoachImage {
   data: Buffer;
@@ -22,6 +23,8 @@ export interface CoachInput {
   /** What the person sent since the last reply, already turned into text. */
   incomingText: string;
   images: CoachImage[];
+  /** The person's active and paused agreements (proactive messages). */
+  agreements?: Agreement[];
   /** True when a stronger model is available to redo this turn (the coach may set needs_stronger_model). */
   canEscalate?: boolean;
 }
@@ -61,6 +64,7 @@ export function renderContext(input: CoachInput): string {
       ? `Plan numbers (computed by the app; use these): maintenance about ${planNumbers.maintenance} kcal, daily target about ${planNumbers.target} kcal${planNumbers.floorApplied ? " (raised to the safety floor)" : ""}, protein about ${planNumbers.proteinG} g a day, expected loss about ${planNumbers.weeklyLossKg} kg a week.`
       : `Plan numbers: not available yet (need sex, age, height, weight, activity).`,
     `Plan: ${user.plan ?? "none yet"}`,
+    describeAgreements(input.agreements ?? []),
     `Today's log: ${JSON.stringify({ meals: today.meals.map(({ logged_at, ...m }) => m), water_glasses: today.water_glasses, weight_kg: today.weight_kg })}`,
     `Last days: ${recent.length ? recent.map((d) => `${d.day}: ${d.meals.length} meals, ${sumKcal(d)} kcal est, ${d.water_glasses} water${d.weight_kg ? `, ${d.weight_kg} kg` : ""}`).join("; ") : "no logs"}`,
     `</context>`,
@@ -160,6 +164,6 @@ export function emptyOutput(messages: string[], flag: CoachOutput["flag"] = null
   return {
     messages, coach: null, address_as: null, profile_updates: [], notes_add: [], plan: null, onboarding_complete: false,
     meals: [], water_glasses_add: 0, weight_kg: null, flag, reminders_enabled: null, delete_my_data: false,
-    needs_stronger_model: false, sensitive: false, off_topic: false, correction: null,
+    needs_stronger_model: false, sensitive: false, off_topic: false, correction: null, agreements: [],
   };
 }
