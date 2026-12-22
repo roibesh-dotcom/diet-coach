@@ -84,10 +84,13 @@ Telegram.
    - `meal_reminder_he` (Hebrew): `תזכורת: זה הזמן לעדכן אותי על {{1}}. שלחו לי מה אכלתם.`
    - `agreed_reminder` (English): `A reminder we agreed on: {{1}}. You can reply to me here.`
    - `agreed_reminder_he` (Hebrew): `תזכורת שסיכמנו עליה: {{1}}. אפשר לענות לי כאן.`
-   - `meal_checkin` (English): `Hi, you haven't told me about your {{1}} yet. How's it going?`
-   - `meal_checkin_he` (Hebrew): `היי, עוד לא עדכנת אותי על {{1}}. איך הולך?`
-   - `weigh_in_reminder` (English, no blanks): `Today is the weigh-in day we set. Send me the number when you can.`
-   - `weigh_in_reminder_he` (Hebrew, no blanks): `היום יום השקילה שקבענו. שלחו לי את המספר כשתוכלו.`
+   - `meal_checkin` (English): `You asked me to check in if your {{1}} wasn't logged by now. Reply here with what you had.`
+   - `meal_checkin_he` (Hebrew): `ביקשת שאבדוק אם {{1}} לא עודכנה עד עכשיו. אפשר לענות לי כאן מה אכלת.`
+   - `weigh_in_reminder` (English, no blanks): `As we set, today is your weigh-in day. Send me the number when you can.`
+   - `weigh_in_reminder_he` (Hebrew, no blanks): `כמו שקבענו, היום יום השקילה שלך. אפשר לשלוח לי את המספר כשנוח.`
+
+   Meta flagged the first meal_checkin wording ("you haven't told me yet") as Marketing; wording that says the
+   person asked for the check-in passed as Utility. Keep that framing in new templates.
 
    Until the three new ones are approved and registered, check-ins fall back to `meal_reminder` when the
    24-hour window is closed, so nothing breaks in the meantime.
