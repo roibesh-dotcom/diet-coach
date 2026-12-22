@@ -147,21 +147,23 @@ export const COACH_OUTPUT_SCHEMA = {
           "fallback_text", "template", "template_param", "pause_days",
         ],
         properties: {
+          // Only "days" may be null: the API allows at most 16 nullable (anyOf) fields in the whole schema, so the
+          // others use "none", "" or 0 for "not set". parseCoachOutput turns those back into null.
           action: { type: "string", enum: [...AGREEMENT_ACTIONS] },
-          id: { ...nullable({ type: "integer" }), description: "The agreement's number from the context. Null for create." },
-          kind: nullable({ type: "string", enum: [...AGREEMENT_KINDS] }),
-          consent: nullable({ type: "string", enum: ["explicit", "announced"] }),
-          time: { ...nullable({ type: "string" }), description: "Local time HH:MM (24h)." },
-          days: { ...nullable({ type: "array", items: { type: "integer" } }), description: "Weekdays, 0 = Sunday. Empty for every day." },
-          date: { ...nullable({ type: "string" }), description: "Local date YYYY-MM-DD, for once." },
-          meal: nullable({ type: "string", enum: [...AGREEMENT_MEALS] }),
-          silent_hours: nullable({ type: "integer" }),
-          label: { ...nullable({ type: "string" }), description: "A few words in the person's language, e.g. 'חלון האכילה נפתח'." },
-          purpose: { ...nullable({ type: "string" }), description: "One line in English: what the check-in is for and what to ask." },
-          fallback_text: { ...nullable({ type: "string" }), description: "A complete short message in the coach's voice and the person's language." },
-          template: nullable({ type: "string", enum: [...AGREEMENT_TEMPLATES] }),
-          template_param: { ...nullable({ type: "string" }), description: "A few words filling the template's blank, no line breaks." },
-          pause_days: nullable({ type: "integer" }),
+          id: { type: "integer", description: "The agreement's number from the context. 0 for create." },
+          kind: { type: "string", enum: [...AGREEMENT_KINDS, "none"], description: "\"none\" when not set." },
+          consent: { type: "string", enum: ["explicit", "announced", "none"], description: "\"none\" when not set." },
+          time: { type: "string", description: "Local time HH:MM (24h), or \"\" when not set." },
+          days: { ...nullable({ type: "array", items: { type: "integer" } }), description: "Weekdays, 0 = Sunday. Empty for every day. Null when not changing." },
+          date: { type: "string", description: "Local date YYYY-MM-DD, for once. \"\" when not set." },
+          meal: { type: "string", enum: [...AGREEMENT_MEALS, "none"], description: "\"none\" when not set." },
+          silent_hours: { type: "integer", description: "Hours of silence for if_silent. 0 when not set." },
+          label: { type: "string", description: "A few words in the person's language, e.g. 'חלון האכילה נפתח'. \"\" when not set." },
+          purpose: { type: "string", description: "One line in English: what the check-in is for and what to ask. \"\" when not set." },
+          fallback_text: { type: "string", description: "A complete short message in the coach's voice and the person's language. \"\" when not set." },
+          template: { type: "string", enum: [...AGREEMENT_TEMPLATES, "none"], description: "\"none\" when not set." },
+          template_param: { type: "string", description: "A few words filling the template's blank, no line breaks. \"\" when not set." },
+          pause_days: { type: "integer", description: "Days to pause. 0 means until they resume." },
         },
       },
     },
@@ -196,7 +198,30 @@ export function parseCoachOutput(text: string): CoachOutput {
       ? { kind: o.correction.kind, note: typeof o.correction.note === "string" ? o.correction.note.slice(0, 300) : "" }
       : null,
     agreements: Array.isArray(o.agreements)
-      ? o.agreements.filter((a) => a && (AGREEMENT_ACTIONS as readonly string[]).includes(a.action)).slice(0, 5)
+      ? o.agreements.filter((a) => a && (AGREEMENT_ACTIONS as readonly string[]).includes(a.action)).slice(0, 5).map(unsetToNull)
       : [],
+  };
+}
+
+/** The schema says "not set" with "none", "" or 0 (see the agreements schema); the app uses null. */
+function unsetToNull(a: AgreementChange): AgreementChange {
+  const str = <T extends string>(v: T | null | undefined) => (typeof v === "string" && v !== "" && v !== "none" ? v : null);
+  const num = (v: number | null | undefined) => (typeof v === "number" && v > 0 ? v : null);
+  return {
+    action: a.action,
+    id: num(a.id),
+    kind: str(a.kind),
+    consent: str(a.consent),
+    time: str(a.time),
+    days: Array.isArray(a.days) ? a.days : null,
+    date: str(a.date),
+    meal: str(a.meal),
+    silent_hours: num(a.silent_hours),
+    label: str(a.label),
+    purpose: str(a.purpose),
+    fallback_text: str(a.fallback_text),
+    template: str(a.template),
+    template_param: str(a.template_param),
+    pause_days: num(a.pause_days),
   };
 }
