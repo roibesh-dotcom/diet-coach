@@ -90,6 +90,13 @@ export async function runNudges(deps: Deps): Promise<{ sent: number; skipped: nu
       return [];
     });
     for (const a of agreements) {
+      // A one-off whose window passed without a send (app down, cron off) is over: drop it, don't send it late.
+      if (a.kind === "once" && (a.status === "active" || a.status === "paused") && a.date
+          && (a.date < t.day || (a.date === t.day && t.minutes >= toMinutes(a.time) + ONCE_WINDOW_MIN))) {
+        await store.updateAgreement(a.id, { status: "done" });
+        a.status = "done";
+        continue;
+      }
       if (a.status === "paused" && a.paused_until && t.day >= a.paused_until) {
         await store.updateAgreement(a.id, { status: "active", paused_until: null });
         a.status = "active";

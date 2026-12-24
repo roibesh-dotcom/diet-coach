@@ -68,6 +68,13 @@ describe("proactive messages", () => {
     expect((await runNudges(announced.deps)).sent).toBe(0);
   });
 
+  it("closes a one-off whose window passed without sending it", async () => {
+    const ctx = await setup("2026-12-14T10:05:00Z"); // Monday 12:05
+    const a = await ctx.store.addAgreement({ ...base, kind: "once", date: "2026-12-13", time: "21:21" });
+    expect((await runNudges(ctx.deps)).sent).toBe(0);
+    expect(ctx.store.agreements.find((x) => x.id === a.id)?.status).toBe("done");
+  });
+
   it("if_no_meal only fires when that meal is missing", async () => {
     const lunch = { ...base, kind: "if_no_meal" as const, time: "13:30", meal: "lunch" as const, template: "meal_checkin" as const, template_param: "ארוחת הצהריים" };
     const missing = await setup("2026-12-14T11:35:00Z"); // 13:35
