@@ -49,6 +49,25 @@ describe("proactive messages", () => {
     expect((await runNudges(otherDay.deps)).sent).toBe(0);
   });
 
+  it("sends a reminder the person set even if they wrote a few minutes ago, but holds a check-in", async () => {
+    const utc = "2026-12-14T10:05:00Z"; // 12:05
+    const justWrote = new Date(Date.parse(utc) - 10 * 60_000).toISOString();
+    const reminder = await setup(utc);
+    await reminder.store.updateUser("sub_a", { last_inbound_at: justWrote });
+    await reminder.store.addAgreement({ ...base, kind: "once", date: "2026-12-14", time: "12:03" });
+    expect((await runNudges(reminder.deps)).sent).toBe(1);
+
+    const checkin = await setup(utc);
+    await checkin.store.updateUser("sub_a", { last_inbound_at: justWrote });
+    await checkin.store.addAgreement({ ...base, kind: "if_no_meal", meal: "lunch", time: "12:00", template: "meal_checkin" });
+    expect((await runNudges(checkin.deps)).sent).toBe(0);
+
+    const announced = await setup(utc);
+    await announced.store.updateUser("sub_a", { last_inbound_at: justWrote });
+    await announced.store.addAgreement({ ...base, kind: "once", consent: "announced", date: "2026-12-14", time: "12:00" });
+    expect((await runNudges(announced.deps)).sent).toBe(0);
+  });
+
   it("if_no_meal only fires when that meal is missing", async () => {
     const lunch = { ...base, kind: "if_no_meal" as const, time: "13:30", meal: "lunch" as const, template: "meal_checkin" as const, template_param: "ארוחת הצהריים" };
     const missing = await setup("2026-12-14T11:35:00Z"); // 13:35
@@ -69,13 +88,14 @@ describe("proactive messages", () => {
     expect(store.agreements.find((x) => x.id === a.id)!.status).toBe("done");
   });
 
-  it("waits while the person is writing, then sends later in the window", async () => {
+  it("holds a check-in while the person is writing, then sends it later in the window", async () => {
+    const checkin = { ...base, kind: "if_no_meal" as const, meal: "lunch" as const, template: "meal_checkin" as const };
     const ctx = await setup("2026-12-14T10:05:00Z");
-    await ctx.store.addAgreement(base);
+    await ctx.store.addAgreement(checkin);
     await ctx.store.updateUser("sub_a", { last_inbound_at: "2026-12-14T09:50:00Z" }); // 15 minutes ago
     expect((await runNudges(ctx.deps)).sent).toBe(0);
     const later = await setup("2026-12-14T10:25:00Z");
-    await later.store.addAgreement(base);
+    await later.store.addAgreement(checkin);
     await later.store.updateUser("sub_a", { last_inbound_at: "2026-12-14T09:50:00Z" }); // 35 minutes ago
     expect((await runNudges(later.deps)).sent).toBe(1);
   });
