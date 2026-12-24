@@ -9,7 +9,8 @@ import type { Agreement, DayLog, UserRow } from "./types";
  * the person accepted (or an announced one-off they didn't object to). Runs every 5 minutes.
  *
  * Rules: at most 10 a day; none on Shabbat for people who keep it; none 22:00-08:00 unless the person asked
- * for that exact time; none while the person wrote in the last 30 minutes (it goes out later in its window);
+ * for that exact time; check-ins (if_no_meal, if_silent, announced) wait while the person wrote in the last 30 minutes
+ * (they go out later in their window), but a reminder the person set for a time goes out on time;
  * one per run per person; after 3 unanswered messages and a day of silence, everything pauses.
  */
 
@@ -29,6 +30,14 @@ const PAUSED_TEXT = {
 
 function sameLocalDay(iso: string | null, t: LocalTime, tz: string) {
   return !!iso && localTime(new Date(iso), tz).day === t.day;
+}
+
+/**
+ * A check-in ("haven't heard about lunch", "haven't heard from you") is pointless while the person is chatting, so it
+ * waits. A reminder they asked for at a set time ("remind me in 10 minutes", "eating window opens at 12") does not.
+ */
+export function waitsForQuiet(a: Agreement): boolean {
+  return a.kind === "if_no_meal" || a.kind === "if_silent" || a.consent === "announced";
 }
 
 /** Whether one agreement should go out now. Pure, so the timing rules are easy to test. */
@@ -74,7 +83,7 @@ export async function runNudges(deps: Deps): Promise<{ sent: number; skipped: nu
     if (!sub || sub.status !== "active" || !user.onboarding_done || !user.reminders_enabled) { skipped++; continue; }
     const t = localTime(nowDate, user.timezone);
     if (isShabbat(t) && /yes|true|כן/i.test(user.profile.keeps_shabbat ?? "")) { skipped++; continue; }
-    if (user.last_inbound_at && nowMs - Date.parse(user.last_inbound_at) < RECENTLY_ACTIVE_MS) { skipped++; continue; }
+    const recentlyActive = !!user.last_inbound_at && nowMs - Date.parse(user.last_inbound_at) < RECENTLY_ACTIVE_MS;
 
     const agreements = await store.listAgreements(user.user_id).catch((e) => {
       deps.log("agreements unavailable", String(e));
@@ -90,7 +99,9 @@ export async function runNudges(deps: Deps): Promise<{ sent: number; skipped: nu
     if (!agreements.length) { skipped++; continue; }
 
     const log = await store.getDayLog(user.user_id, t.day);
-    const due = agreements.filter((a) => isDue(a, user, log, t, nowMs)).sort((x, y) => toMinutes(x.time) - toMinutes(y.time));
+    const due = agreements
+      .filter((a) => !(recentlyActive && waitsForQuiet(a)))
+      .filter((a) => isDue(a, user, log, t, nowMs)).sort((x, y) => toMinutes(x.time) - toMinutes(y.time));
     if (!due.length) { skipped++; continue; }
     if ((await store.countNudges(user.user_id, t.day)) >= MAX_PER_DAY) { skipped++; continue; }
 
